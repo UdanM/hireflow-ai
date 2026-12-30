@@ -11,6 +11,7 @@
 ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Analytics-FF4B4B)
 [![CI](https://github.com/UdanM/hireflow-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdanM/hireflow-ai/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/UdanM/hireflow-ai)](https://github.com/UdanM/hireflow-ai/releases/latest)
 
 HireFlow AI automatically processes recruitment emails using
 a hybrid AI classification system, validates model responses,
@@ -551,21 +552,45 @@ hireflow-ai/
 
 ## Project Status
 
-Version 1.0.0
+Version 1.0.0 — Released
 
-The application implementation, synthetic benchmark,
-local automated testing and Docker integration testing
-are complete.
+The application implementation, synthetic benchmark, local automated testing and Docker integration testing are complete.
 
-The GitHub Actions continuous integration pipeline has
-successfully passed quality checks, security scanning
-and Docker-based integration testing.
+The GitHub Actions continuous integration pipeline has successfully passed quality checks, security scanning and Docker-based integration testing.
 
-The automated release pipeline is implemented.
-Version 1.0.0 release and Docker image publication
-are pending final verification.
+The automated release pipeline has successfully published the versioned dashboard Docker image to GitHub Container Registry and created the official v1.0.0 GitHub release.
 
-See [CHANGELOG.md](CHANGELOG.md) for release information.
+See [CHANGELOG.md](CHANGELOG.md) for release and [https://github.com/UdanM/hireflow-ai/releases]GitHub Releases for published versions.
+
+---
+
+## Published Docker Image
+
+The dashboard is available as a versioned Docker image
+through GitHub Container Registry.
+
+```bash
+docker pull ghcr.io/udanm/hireflow-dashboard:1.0.0
+```
+
+To use the published dashboard image instead of building
+it locally:
+
+```bash
+export HIREFLOW_DASHBOARD_IMAGE=ghcr.io/udanm/hireflow-dashboard:1.0.0
+
+docker compose -f compose.yaml \
+    -f compose.release.yaml up -d --no-build
+```
+
+Complete the environment setup described in the
+[Installation Guide](docs/INSTALLATION.md) before starting
+the application.
+
+The published image targets Linux AMD64 systems.
+
+See [GitHub Releases](https://github.com/UdanM/hireflow-ai/releases)
+for versioned and immutable image references.
 
 ---
 
