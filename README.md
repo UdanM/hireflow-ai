@@ -10,6 +10,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1)
 ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Analytics-FF4B4B)
+[![CI](https://github.com/UdanM/hireflow-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdanM/hireflow-ai/actions/workflows/ci.yml)
 
 HireFlow AI automatically processes recruitment emails using
 a hybrid AI classification system, validates model responses,
@@ -556,8 +557,13 @@ The application implementation, synthetic benchmark,
 local automated testing and Docker integration testing
 are complete.
 
-Remote CI/CD execution and public release verification
-are pending initial repository publication.
+The GitHub Actions continuous integration pipeline has
+successfully passed quality checks, security scanning
+and Docker-based integration testing.
+
+The automated release pipeline is implemented.
+Version 1.0.0 release and Docker image publication
+are pending final verification.
 
 See [CHANGELOG.md](CHANGELOG.md) for release information.
 
