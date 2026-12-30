@@ -1,0 +1,8 @@
+
+services:
+
+  dashboard:
+
+    image: ${HIREFLOW_DASHBOARD_IMAGE:?Set HIREFLOW_DASHBOARD_IMAGE to a published image reference}
+
+    pull_policy: always

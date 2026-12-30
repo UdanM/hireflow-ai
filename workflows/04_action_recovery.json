@@ -1,0 +1,359 @@
+{
+  "id": "HireFlowPublic04",
+  "name": "HireFlow AI - Action Recovery",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e30c1889-1d18-4aa0-bb4b-4868e03da481",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    a.*,\n    e.gmail_message_id,\n    e.subject,\n    e.sender,\n    p.predicted_category,\n    p.authorized_action\nFROM claim_retry() AS a\nJOIN emails AS e\n    ON e.id = a.email_id\nJOIN processing_runs AS p\n    ON p.id = a.processing_run_id\n    AND p.email_id = a.email_id;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "id": "186f4008-871c-4d80-a472-686305c6eb94",
+      "name": "Claim Eligible Retry"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst output = [];\n\nfor (const item of items) {\n    const record = item.json;\n\n    // No eligible action was found\n    if (\n        record.success === true &&\n        Object.keys(record).length === 1\n    ) {\n        continue;\n    }\n\n    if (\n        !record.id ||\n        !record.email_id ||\n        !record.processing_run_id ||\n        !record.gmail_message_id\n    ) {\n        throw new Error(\"Missing recovery record data\");\n    }\n\n    if (record.status !== \"PENDING\") {\n        throw new Error(\"Recovery action is not pending\");\n    }\n\n    if (\n        !Number.isInteger(record.attempt_count) ||\n        record.attempt_count < 2 ||\n        record.attempt_count > record.max_attempts\n    ) {\n        throw new Error(\"Invalid recovery attempt count\");\n    }\n\n    if (\n        record.details?.category !==\n        record.predicted_category\n    ) {\n        throw new Error(\"Recovery category mismatch\");\n    }\n\n    switch (record.action_type) {\n        case \"LABEL_REJECTION\":\n            if (\n                record.authorized_action !== \"LABEL_REJECTION\" ||\n                record.predicted_category !== \"REJECTION\"\n            ) {\n                throw new Error(\"Unauthorized rejection recovery\");\n            }\n            break;\n\n        case \"MANUAL_REVIEW\":\n            if (record.authorized_action !== \"MANUAL_REVIEW\") {\n                throw new Error(\"Unauthorized manual review recovery\");\n            }\n            break;\n\n        case \"LABEL_POSITIVE\":\n            if (\n                record.authorized_action !== \"NOTIFY\" ||\n                ![\"JOB_OFFER\", \"INTERVIEW\"].includes(\n                    record.predicted_category\n                )\n            ) {\n                throw new Error(\"Unauthorized positive label recovery\");\n            }\n            break;\n\n        default:\n            throw new Error(\"Unsupported recovery action\");\n    }\n\n    output.push(item);\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "ef783cfa-97a5-46ee-bd3d-68c6e4565d2f",
+      "name": "Validate Recovery Input"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action_type }}",
+                    "rightValue": "LABEL_REJECTION",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "792673db-456f-49d8-8719-cfd7eae3b14b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LABEL_REJECTION"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "ef1e5d06-3d00-4b7b-8646-ade45f68d59f",
+                    "leftValue": "={{ $json.action_type }}",
+                    "rightValue": "MANUAL_REVIEW",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MANUAL_REVIEW"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "75af4709-3aff-4901-a549-2f1f2239b644",
+                    "leftValue": "={{ $json.action_type }}",
+                    "rightValue": "LABEL_POSITIVE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LABEL_POSITIVE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        -16
+      ],
+      "id": "4d9567f8-4bcd-4d13-8bdd-95c5f3cb0979",
+      "name": "Recovery Action Router"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.gmail_message_id }}",
+        "labelIds": [
+          "CONFIGURE_GMAIL_REJECTION_LABEL_ID"
+        ]
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        -192
+      ],
+      "id": "b831ec7a-b63e-477c-af66-0bdca1c4fdb1",
+      "name": "Retry Rejection Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.gmail_message_id }}",
+        "labelIds": [
+          "CONFIGURE_GMAIL_REVIEW_LABEL_ID"
+        ]
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        0
+      ],
+      "id": "1d19b0e9-2b14-4cd6-94cc-2ee0b92be0e8",
+      "name": "Retry Manual Review Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.gmail_message_id }}",
+        "labelIds": "={{ [\n    $json.details.category === \"JOB_OFFER\"\n        ? \"CONFIGURE_GMAIL_OFFER_LABEL_ID\"\n        : \"CONFIGURE_GMAIL_INTERVIEW_LABEL_ID\"\n] }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        208
+      ],
+      "id": "ef499c2a-78f4-4ea7-b49f-2c9ae47d9af8",
+      "name": "Apply Positive Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action(\n    $1::BIGINT,\n    $2::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Validate Recovery Input').first().json.id,     JSON.stringify({         recovered: true,         recovery_attempt:             $('Validate Recovery Input').first().json.attempt_count     }) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1296,
+        -112
+      ],
+      "id": "d655c8ce-294e-4ee1-aea2-00e33c75eb40",
+      "name": "Complete Recovery Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Validate Recovery Input').first().json.id,     $json.error?.message ||     $json.message ||     (         typeof $json.error === \"string\"             ? $json.error             : \"Gmail recovery operation failed\"     ) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1296,
+        96
+      ],
+      "id": "65d2a420-ae05-4488-a968-b4c612dd10e9",
+      "name": "Fail Recovery Action"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Claim Eligible Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Eligible Retry": {
+      "main": [
+        [
+          {
+            "node": "Validate Recovery Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Recovery Input": {
+      "main": [
+        [
+          {
+            "node": "Recovery Action Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recovery Action Router": {
+      "main": [
+        [
+          {
+            "node": "Retry Rejection Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry Manual Review Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Rejection Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Manual Review Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Positive Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Recovery Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Recovery Action": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "HireFlowPublic06",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

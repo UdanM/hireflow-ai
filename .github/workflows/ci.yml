@@ -1,0 +1,153 @@
+
+name: HireFlow AI - Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  quality-checks:
+
+    name: Code Quality and Automated Tests
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Python syntax
+        run: |
+          python -m compileall -q scripts dashboard tests
+
+      - name: Validate shell scripts
+        run: |
+          bash -n database/init/02_permissions.sh
+          bash -n dashboard/run_tests.sh
+          bash -n scripts/run_integration_tests.sh
+
+      - name: Validate benchmark JSON
+        run: |
+          python -m json.tool \
+            dashboard/data/benchmark_v1.json > /dev/null
+
+      - name: Validate public workflows
+        run: |
+          python scripts/validate_workflows.py
+
+      - name: Run unit and regression tests
+        run: |
+          python -m unittest discover \
+            -s tests \
+            -p 'test_*.py' \
+            -v
+
+      - name: Generate temporary environment files
+        run: |
+          python scripts/setup_environment.py
+
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose config --quiet
+
+      - name: Remove temporary environment files
+        if: always()
+        run: |
+          rm -f postgres.env dashboard/.env
+
+
+  security-scan:
+
+    name: Repository Secret Scanning
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Checkout complete Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan Git history with Gitleaks
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            git /repo \
+            --redact \
+            --verbose \
+            --log-opts="--all"
+
+      - name: Scan repository files with Gitleaks
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            dir /repo \
+            --redact \
+            --verbose
+
+
+  integration-tests:
+
+    name: Docker Integration Tests
+
+    needs:
+      - quality-checks
+      - security-scan
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Docker availability
+        run: |
+          docker version
+          docker compose version
+
+      - name: Execute integration test suite
+        run: |
+          bash scripts/run_integration_tests.sh

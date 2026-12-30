@@ -1,0 +1,197 @@
+
+name: HireFlow AI - Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  validate-release:
+
+    name: Validate Release Metadata
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 5
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate release version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python scripts/validate_release.py \
+            --tag "$RELEASE_TAG"
+
+
+  continuous-integration:
+
+    name: Execute Complete CI Pipeline
+
+    needs:
+      - validate-release
+
+    uses: ./.github/workflows/ci.yml
+
+    permissions:
+      contents: read
+
+
+  publish-dashboard:
+
+    name: Publish Dashboard Docker Image
+
+    needs:
+      - continuous-integration
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      packages: write
+
+    outputs:
+      image: ${{ steps.metadata.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare image metadata
+        id: metadata
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          OWNER="${REPOSITORY_OWNER,,}"
+          VERSION="${RELEASE_TAG#v}"
+
+          IMAGE="ghcr.io/${OWNER}/hireflow-dashboard"
+
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish dashboard image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./dashboard
+          file: ./dashboard/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.version }}
+          labels: |
+            org.opencontainers.image.title=HireFlow AI Dashboard
+            org.opencontainers.image.description=Analytics dashboard for HireFlow AI
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+
+  create-release:
+
+    name: Create GitHub Release
+
+    needs:
+      - publish-dashboard
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 5
+
+    permissions:
+      contents: write
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          IMAGE: ${{ needs.publish-dashboard.outputs.image }}
+          DIGEST: ${{ needs.publish-dashboard.outputs.digest }}
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+
+          cat > release-notes.md <<EOF
+          # HireFlow AI ${RELEASE_TAG}
+
+          This release passed the configured quality,
+          security and Docker integration checks.
+
+          ## Dashboard container
+
+          Versioned image:
+
+          \`\`\`bash
+          docker pull ${IMAGE}:${VERSION}
+          \`\`\`
+
+          Immutable image reference:
+
+          \`\`\`bash
+          docker pull ${IMAGE}@${DIGEST}
+          \`\`\`
+
+          ## Installation
+
+          Download the source code for this release
+          and follow the repository installation guide.
+
+          Personal credentials are not included.
+
+          ## Changes
+
+          See CHANGELOG.md for the release changes
+          and known limitations.
+          EOF
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title "HireFlow AI $RELEASE_TAG" \
+            --notes-file release-notes.md

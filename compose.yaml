@@ -1,0 +1,91 @@
+
+name: hireflow-public
+
+services:
+
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+
+    env_file:
+      - path: ${POSTGRES_ENV_FILE:-./postgres.env}
+        format: raw
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+
+    networks:
+      - hireflow-net
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5679}:5678"
+
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+    networks:
+      - hireflow-net
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+
+    image: hireflow-dashboard-public:1.0
+    restart: unless-stopped
+
+    env_file:
+      - path: ${DASHBOARD_ENV_FILE:-./dashboard/.env}
+        format: raw
+
+    environment:
+      DB_HOST: postgres
+
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8502}:8501"
+
+    networks:
+      - hireflow-net
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  n8n_data:
+
+networks:
+  hireflow-net:

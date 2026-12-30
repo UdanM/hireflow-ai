@@ -1,0 +1,76 @@
+{
+  "id": "HireFlowPublic06",
+  "name": "HireFlow AI - Error Handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b0f9b583-b143-480e-bd64-fec777767251",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $json;\n\nconst execution = data.execution || {};\nconst trigger = data.trigger || {};\nconst workflow = data.workflow || {};\n\nconst lines = [\n    \"🚨 HireFlow AI — Workflow Failure\",\n    \"\",\n    `Workflow: ${workflow.name || \"Unknown\"}`,\n    `Workflow ID: ${workflow.id || \"Unknown\"}`,\n    `Execution ID: ${execution.id || \"Unavailable\"}`,\n    `Failed node: ${\n        execution.lastNodeExecuted ||\n        trigger.error?.node?.name ||\n        \"Unknown\"\n    }`,\n    \"\",\n    \"An unexpected workflow error occurred.\",\n    \"Inspect the n8n execution history for details.\"\n];\n\nreturn {\n    json: {\n        notification_text: lines.join(\"\\n\")\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "9fa3c6c6-be86-46a6-925c-be7a19e3cb1e",
+      "name": "Build Workflow Error Alert"
+    },
+    {
+      "parameters": {
+        "chatId": "CONFIGURE_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.notification_text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "07ade9ec-0529-4b2e-8591-aa48533cc362",
+      "name": "Send Workflow Error Alert"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Workflow Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Workflow Error Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Workflow Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "pinData": {}
+}

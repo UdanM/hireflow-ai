@@ -1,0 +1,187 @@
+{
+  "id": "HireFlowPublic05",
+  "name": "HireFlow AI - Action Monitoring",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "46824736-b20a-4c5c-8ec8-6ecbeed1bb70",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH unreported AS (\n    SELECT s.*\n    FROM stale_pending_actions AS s\n    WHERE NOT EXISTS (\n        SELECT 1\n        FROM system_alerts AS sa\n        WHERE sa.action_log_id = s.action_id\n        AND sa.attempt_number = s.attempt_count\n        AND sa.alert_type = 'STALE_ACTION'\n        AND sa.sent_at IS NOT NULL\n    )\n    ORDER BY s.last_attempt_at\n    LIMIT 10\n)\nSELECT\n    COUNT(*)::INTEGER AS stale_action_count,\n    COALESCE(\n        JSONB_AGG(\n            TO_JSONB(u)\n            ORDER BY u.last_attempt_at\n        ),\n        '[]'::JSONB\n    ) AS stale_actions\nFROM unreported AS u;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "id": "6f3e4151-0ffd-45a3-921b-995a229ee6ec",
+      "name": "Find Stale Actions"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "314305ca-369b-4a92-a519-d1d048250baf",
+              "leftValue": "={{ $json.stale_action_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "df25e56a-ae85-4edf-aadd-76ef4c579a48",
+      "name": "Stale Actions Detected?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $json;\n\nconst lines = [\n    \"⚠️ HireFlow AI — System Alert\",\n    \"\",\n    `Stale pending actions: ${data.stale_action_count}`,\n    \"\",\n    \"Actions requiring investigation:\"\n];\n\nfor (const action of data.stale_actions.slice(0, 10)) {\n    lines.push(\n        \"\",\n        `Action ID: ${action.action_id}`,\n        `Type: ${action.action_type}`,\n        `Attempt: ${action.attempt_count}`,\n        `Last attempt: ${action.last_attempt_at}`\n    );\n}\n\nif (data.stale_action_count > 10) {\n    lines.push(\"\", \"Additional actions exist in PostgreSQL.\");\n}\n\nlines.push(\n    \"\",\n    \"Check n8n executions before reconciling these actions.\"\n);\n\nreturn {\n    json: {\n        ...data,\n        notification_text: lines.join(\"\\n\")\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "84d43149-25a9-43e9-9dbd-7c45099b84a3",
+      "name": "Build System Alert"
+    },
+    {
+      "parameters": {
+        "chatId": "CONFIGURE_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.notification_text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "74e690bc-483f-435c-b07b-8fcca0de50ca",
+      "name": "Send System Alert"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO system_alerts (\n    action_log_id,\n    attempt_number,\n    alert_type,\n    sent_at\n)\nSELECT\n    (item->>'action_id')::BIGINT,\n    (item->>'attempt_count')::INTEGER,\n    'STALE_ACTION',\n    NOW()\nFROM JSONB_ARRAY_ELEMENTS($1::JSONB) AS item\nON CONFLICT (\n    action_log_id,\n    attempt_number,\n    alert_type\n)\nDO UPDATE SET sent_at = NOW()\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [     JSON.stringify(         $('Build System Alert').first().json.stale_actions     ) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "565b3d55-657e-4f3d-a994-8bf7d9caddcc",
+      "name": "Record Sent System Alerts"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Find Stale Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Stale Actions": {
+      "main": [
+        [
+          {
+            "node": "Stale Actions Detected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stale Actions Detected?": {
+      "main": [
+        [
+          {
+            "node": "Build System Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build System Alert": {
+      "main": [
+        [
+          {
+            "node": "Send System Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send System Alert": {
+      "main": [
+        [
+          {
+            "node": "Record Sent System Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "HireFlowPublic06",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,1422 @@
+{
+  "id": "HireFlowPublic01",
+  "name": "HireFlow AI - Production",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -384,
+        -16
+      ],
+      "id": "c94e954b-b9a6-4c72-b8f6-cac12771b800",
+      "name": "Gmail Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "html",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "email_body",
+              "cssSelector": "body"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        -176,
+        -16
+      ],
+      "id": "fe8ebe6d-4637-46dc-ac52-c20dd7e79ada",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "29cd13bd-41fc-4ba7-9281-6daacea1e802",
+              "name": "gmail_message_id",
+              "value": "={{ $('Gmail Trigger').item.json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "1f59ee86-fe57-48c6-819a-27669d063986",
+              "name": "thread_id",
+              "value": "={{ $('Gmail Trigger').item.json.threadId }}",
+              "type": "string"
+            },
+            {
+              "id": "6b460f8a-54df-4e52-a541-e6ef1f2424ae",
+              "name": "sender",
+              "value": "={{ $('Gmail Trigger').item.json.from.text }}",
+              "type": "string"
+            },
+            {
+              "id": "9aa4aa32-9011-46ce-8595-a996c0121862",
+              "name": "subject",
+              "value": "={{ $('Gmail Trigger').item.json.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "d35e093e-6e48-4ef4-9dc5-eddcef170554",
+              "name": "received_at",
+              "value": "={{ $('Gmail Trigger').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "89237b30-58fd-405e-9eaa-8ca8a3f79084",
+              "name": "email_body",
+              "value": "={{ $json.email_body }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        48,
+        -16
+      ],
+      "id": "bc6074f4-8bd0-433e-930b-150fcb2a3b27",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nreturn items.map(item => {\n  const email = item.json;\n\n  const cleanedBody = (email.email_body || \"\")\n    // Remove invisible formatting characters and unusual spaces\n    .replace(/[\\u200B-\\u200F\\uFEFF\\u00AD\\u034F\\u2000-\\u200A]/g, \" \")\n\n    // Remove URLs\n    .replace(/https?:\\/\\/\\S+/g, \"\")\n\n    // Remove standalone brackets left by HTML extraction\n    .replace(/^\\s*[\\[\\]]\\s*$/gm, \"\")\n\n    // Remove repeated image descriptions\n    .replace(/^Stepstone logo\\s*$/gim, \"\")\n\n    // Normalize whitespace\n    .replace(/\\u00A0/g, \" \")\n    .replace(/[ \\t]+/g, \" \")\n    .replace(/\\n\\s*\\n\\s*\\n+/g, \"\\n\\n\")\n    .trim();\n\n  return {\n    json: {\n      ...email,\n      email_body: cleanedBody\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        -16
+      ],
+      "id": "fc37683c-36f0-419b-a1ba-9ef8d49e11c5",
+      "name": "Clean Email Text"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nWITH inserted AS (\n    INSERT INTO emails (\n        gmail_message_id,\n        thread_id,\n        sender,\n        subject,\n        received_at\n    )\n    VALUES ($1, $2, $3, $4, $5)\n    ON CONFLICT (gmail_message_id) DO NOTHING\n    RETURNING id\n)\n\nSELECT\n    id AS email_id,\n    TRUE AS is_new\nFROM inserted\n\nUNION ALL\n\nSELECT\n    id AS email_id,\n    FALSE AS is_new\nFROM emails\nWHERE gmail_message_id = $1\n  AND NOT EXISTS (SELECT 1 FROM inserted);",
+        "options": {
+          "queryReplacement": "={{ [   $json.gmail_message_id,   $json.thread_id,   $json.sender,   $json.subject,   $json.received_at ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        496,
+        -16
+      ],
+      "id": "a90dc32a-cbba-4ac9-bd87-21f544a0da12",
+      "name": "Save Email & Check Duplicate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8d6e0193-99fb-48ac-8e6e-75f9d0eba4b8",
+              "leftValue": "={{ $json.is_new }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        -16
+      ],
+      "id": "8383a43a-e640-49c1-b1cf-f6b92d7c4779",
+      "name": "Is Email New"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "63708a21-b586-4fe2-9b3d-cd0620c405ee",
+              "name": "email_id",
+              "value": "={{ $('Save Email & Check Duplicate').item.json.email_id }}",
+              "type": "string"
+            },
+            {
+              "id": "7b6d6bae-3f94-4357-b408-ec2ba8217ba2",
+              "name": "gmail_message_id",
+              "value": "={{ $('Clean Email Text').item.json.gmail_message_id }}",
+              "type": "string"
+            },
+            {
+              "id": "aaafcb67-3938-4abc-a452-d51262f95866",
+              "name": "thread_id",
+              "value": "={{ $('Clean Email Text').item.json.thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "487171aa-4cd7-49af-be33-fe04e341ec49",
+              "name": "sender",
+              "value": "={{ $('Clean Email Text').item.json.sender }}",
+              "type": "string"
+            },
+            {
+              "id": "9a1690f6-01cf-42fd-b4a7-3744ed6c2757",
+              "name": "subject",
+              "value": "={{ $('Clean Email Text').item.json.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "3a405edf-1f8a-4c0c-9020-e2e804f64b01",
+              "name": "email",
+              "value": "={{    'Subject: ' + $('Clean Email Text').item.json.subject +   '\\nFrom: ' + $('Clean Email Text').item.json.sender +   '\\n\\n' + $('Clean Email Text').item.json.email_body }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        992,
+        -32
+      ],
+      "id": "5e895cf2-f90b-4856-b958-4010dd0decf1",
+      "name": "Prepare Classifier"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "HireFlowPublic02",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        -448,
+        784
+      ],
+      "id": "c9457bf1-f6d6-4891-8898-21f8c82d790f",
+      "name": "Run Hybrid Classifier",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO processing_runs (\n    email_id,\n    gemini_prediction,\n    deepseek_prediction,\n    selected_model,\n    model_agreement,\n    injection_detected,\n    predicted_category,\n    authorized_action,\n    decision_reason,\n    processing_status\n)\nVALUES (\n    $1,\n    $2::jsonb,\n    $3::jsonb,\n    $4,\n    $5,\n    $6,\n    $7,\n    $8,\n    $9,\n    'COMPLETED'\n)\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [     $json.email_id,     JSON.stringify({         category: $json.gemini_prediction,         validation_status: $json.gemini_validation     }),     JSON.stringify({         category: $json.deepseek_prediction,         validation_status: $json.deepseek_validation     }),     $json.selected_model,     $json.model_agreement,     $json.injection_detected,     $json.predicted,     $json.authorized_action,     $json.decision_reason ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        -240,
+        784
+      ],
+      "id": "21ddbdc6-180a-4a58-a175-f9f6b4fbcbf9",
+      "name": "Save Processing Run"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.authorized_action }}",
+                    "rightValue": "NOTIFY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "875bf494-49d0-42b4-a8f7-dc96782ba438"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NOTIFY"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "0683144a-c28b-472e-8f9e-e9283725f1cc",
+                    "leftValue": "={{ $json.authorized_action }}",
+                    "rightValue": "LABEL_REJECTION",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LABEL_REJECTION"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "cda5724a-d231-4adb-8ef8-10d79e743420",
+                    "leftValue": "={{ $json.authorized_action }}",
+                    "rightValue": "KEEP",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "KEEP"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "08f036ed-f2dc-4064-8b75-7b4a43d15a4b",
+                    "leftValue": "={{ $json.authorized_action }}",
+                    "rightValue": "MANUAL_REVIEW",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MANUAL_REVIEW"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        -16,
+        736
+      ],
+      "id": "2a8368f3-391b-43c0-a715-f58e269f660e",
+      "name": "Action Router"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO action_logs (\n    email_id,\n    processing_run_id,\n    action_type,\n    status,\n    details,\n    executed_at\n)\nVALUES (\n    $1,\n    $2,\n    $3,\n    'COMPLETED',\n    $4::jsonb,\n    NOW()\n)\nON CONFLICT (email_id, action_type)\nDO NOTHING\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [     $json.email_id,     $json.id,     $json.authorized_action,     JSON.stringify({         reason: $json.decision_reason,         category: $json.predicted_category,         selected_model: $json.selected_model,         email_modified: false     }) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        288,
+        1200
+      ],
+      "id": "66f0b0ac-cce3-4a75-970e-d00edcdd5abf",
+      "name": "Log KEEP Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM register_action(\n    $1::BIGINT,\n    $2::BIGINT,\n    $3::TEXT,\n    $4::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [     $json.email_id,     $json.id,     $json.authorized_action,     JSON.stringify({         reason: $json.decision_reason,         category: $json.predicted_category,         selected_model: $json.selected_model,         target_label: \"HireFlow AI/Rejections\"     }) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        288,
+        1024
+      ],
+      "id": "b0f46f47-d5fd-425c-b7c8-0c738dca5376",
+      "name": "Log Pending Rejection Action"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $('Run Hybrid Classifier').item.json.gmail_message_id }}",
+        "labelIds": [
+          "CONFIGURE_GMAIL_REJECTION_LABEL_ID"
+        ]
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        1024
+      ],
+      "id": "69070fbb-4e4b-4814-b96a-8d2386961865",
+      "name": "Apply Rejection Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action($1::BIGINT);",
+        "options": {
+          "queryReplacement": "={{ [     $('Log Pending Rejection Action').item.json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        928
+      ],
+      "id": "87f7b0f5-fe9b-4764-a6bc-8959436903f2",
+      "name": "Complete Rejection Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Log Pending Rejection Action').item.json.id,     $json.error?.message ||     $json.message ||     (typeof $json.error === 'string'         ? $json.error         : 'Gmail label operation failed') ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        1120
+      ],
+      "id": "ba474d48-e086-4788-8345-b11a875e6695",
+      "name": "Fail Rejection Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM register_action(\n    $1::BIGINT,\n    $2::BIGINT,\n    $3::TEXT,\n    $4::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $json.email_id,\n    $json.id,\n    $json.authorized_action,\n    JSON.stringify({\n        reason: $json.decision_reason,\n        category: $json.predicted_category,\n        selected_model: $json.selected_model,\n        target_label: \"HireFlow AI/Manual Review\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        288,
+        1376
+      ],
+      "id": "c1465127-b467-4428-b5e4-347e3085ae26",
+      "name": "Log Pending Review Action"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $('Run Hybrid Classifier').item.json.gmail_message_id }}",
+        "labelIds": [
+          "CONFIGURE_GMAIL_REVIEW_LABEL_ID"
+        ]
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        1376
+      ],
+      "id": "7dc5791f-bdab-4bae-aafc-102e0d90d322",
+      "name": "Apply Manual Review Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action($1::BIGINT);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Review Action').item.json.id\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        1280
+      ],
+      "id": "fa96e2dc-1611-4d35-809a-be3ecbd2cf1d",
+      "name": "Complete Review Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Review Action').item.json.id,\n    $json.error?.message ||\n    $json.message ||\n    (typeof $json.error === 'string'\n        ? $json.error\n        : 'Gmail manual review label operation failed')\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        1472
+      ],
+      "id": "dea060eb-c1e5-4b2e-94cb-d3eae0d26351",
+      "name": "Fail Review Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM register_action(\n    $1::BIGINT,\n    $2::BIGINT,\n    $3::TEXT,\n    $4::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $json.email_id,\n    $json.id,\n    $json.authorized_action,\n    JSON.stringify({\n        reason: $json.decision_reason,\n        category: $json.predicted_category,\n        selected_model: $json.selected_model,\n        channel: \"TELEGRAM\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        288
+      ],
+      "id": "73ba3a7a-34c2-4996-bd62-be8417d13880",
+      "name": "Log Pending Notification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action(\n    $1::BIGINT,\n    $2::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Notification').item.json.id,\n    JSON.stringify({\n        telegram_message_id:\n            $json.result?.message_id ??\n            $json.message_id ??\n            null,\n        delivery_status: \"SENT\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        944,
+        192
+      ],
+      "id": "47730d8e-f877-49b0-97b5-a94f0ddc466f",
+      "name": "Complete Notification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Notification').item.json.id,\n    $json.error?.message ||\n    $json.message ||\n    (typeof $json.error === 'string'\n        ? $json.error\n        : 'Telegram notification failed')\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        944,
+        384
+      ],
+      "id": "3c337210-c5a9-491a-aefa-d05bb779c979",
+      "name": "Fail Notification"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "HireFlowPublic03",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        720,
+        288
+      ],
+      "id": "e41de41b-0e54-4ea2-b365-51909e1e9f26",
+      "name": "Send Recruitment Notification",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const actionLog = $json;\nconst classification = $(\"Run Hybrid Classifier\").item.json;\n\nconst expectedAction = \"NOTIFY\";\nconst allowedCategories = [\"JOB_OFFER\", \"INTERVIEW\"];\n\nif (\n    !actionLog.id ||\n    !actionLog.email_id ||\n    !actionLog.processing_run_id\n) {\n    throw new Error(\"Missing pending notification record\");\n}\n\nif (actionLog.status !== \"PENDING\") {\n    throw new Error(\"Notification action is not pending\");\n}\n\nif (actionLog.action_type !== expectedAction) {\n    throw new Error(\"Unexpected notification action type\");\n}\n\nif (!allowedCategories.includes(actionLog.details?.category)) {\n    throw new Error(\"Unauthorized notification category\");\n}\n\nif (String(actionLog.email_id) !== String(classification.email_id)) {\n    throw new Error(\"Email ID mismatch\");\n}\n\nif (actionLog.details.category !== classification.predicted) {\n    throw new Error(\"Classification mismatch\");\n}\n\nif (classification.authorized_action !== \"NOTIFY\") {\n    throw new Error(\"Notification not authorized by policy engine\");\n}\n\nreturn {\n    json: {\n        ...classification,\n        action_log_id: actionLog.id,\n        processing_run_id: actionLog.processing_run_id\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        288
+      ],
+      "id": "d1ab7cf2-7595-4774-bd22-0dbfd30da728",
+      "name": "Prepare Notification Input",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM register_action(\n    $1::BIGINT,\n    $2::BIGINT,\n    $3::TEXT,\n    $4::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $json.email_id,\n    $json.id,\n    \"NOTIFY_REVIEW\",\n    JSON.stringify({\n        reason: $json.decision_reason,\n        category: $json.predicted_category,\n        selected_model: $json.selected_model,\n        channel: \"TELEGRAM\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        288,
+        1728
+      ],
+      "id": "a9d2c9d9-ee4a-4453-af07-847454190b72",
+      "name": "Log Pending Review Notification"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const actionLog = $json;\nconst classification = $(\"Run Hybrid Classifier\").item.json;\n\nif (\n    !actionLog.id ||\n    !actionLog.email_id ||\n    !actionLog.processing_run_id\n) {\n    throw new Error(\"Missing pending review notification record\");\n}\n\nif (actionLog.status !== \"PENDING\") {\n    throw new Error(\"Review notification is not pending\");\n}\n\nif (actionLog.action_type !== \"NOTIFY_REVIEW\") {\n    throw new Error(\"Unexpected review notification action type\");\n}\n\nif (String(actionLog.email_id) !== String(classification.email_id)) {\n    throw new Error(\"Email ID mismatch\");\n}\n\nif (actionLog.details?.category !== classification.predicted) {\n    throw new Error(\"Classification mismatch\");\n}\n\nif (classification.authorized_action !== \"MANUAL_REVIEW\") {\n    throw new Error(\"Manual review not authorized by policy engine\");\n}\n\nreturn {\n    json: {\n        ...classification,\n        action_log_id: actionLog.id,\n        processing_run_id: actionLog.processing_run_id\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        1728
+      ],
+      "id": "469c54ca-60b2-4ea5-a6ae-384a07f52bf5",
+      "name": "Prepare Review Notification Input",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "HireFlowPublic03",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        736,
+        1728
+      ],
+      "id": "bb3f5b36-30e4-4707-8b77-cd5c1b778245",
+      "name": "Send Review Notification",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action(\n    $1::BIGINT,\n    $2::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Review Notification').item.json.id,\n    JSON.stringify({\n        telegram_message_id:\n            $json.result?.message_id ??\n            $json.message_id ??\n            null,\n        delivery_status: \"SENT\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        1648
+      ],
+      "id": "17338037-c3e3-4781-b9a9-45e40251da6a",
+      "name": "Complete Review Notification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Review Notification').item.json.id,\n    $json.error?.message ||\n    $json.message ||\n    (typeof $json.error === 'string'\n        ? $json.error\n        : 'Telegram review notification failed')\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        960,
+        1824
+      ],
+      "id": "9cd14ac1-1445-4e11-b19d-b067bf41be66",
+      "name": "Fail Review Notification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM register_action(\n    $1::BIGINT,\n    $2::BIGINT,\n    $3::TEXT,\n    $4::JSONB\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $json.email_id,\n    $json.id,\n    \"LABEL_POSITIVE\",\n    JSON.stringify({\n        reason: $json.decision_reason,\n        category: $json.predicted_category,\n        selected_model: $json.selected_model,\n        target_label:\n            $json.predicted_category === \"JOB_OFFER\"\n                ? \"HireFlow AI/Job Offers\"\n                : \"HireFlow AI/Interviews\"\n    })\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        672
+      ],
+      "id": "4071745f-924e-4a02-808a-fee3d325e746",
+      "name": "Log Pending Positive Label"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $('Run Hybrid Classifier').item.json.gmail_message_id }}",
+        "labelIds": "={{ [\n    $json.details.category === \"JOB_OFFER\"\n        ? \"CONFIGURE_GMAIL_OFFER_LABEL_ID\"\n        : \"CONFIGURE_GMAIL_INTERVIEW_LABEL_ID\"\n] }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        672
+      ],
+      "id": "a90910b3-f598-447c-8e92-eddd1fe818b7",
+      "name": "Apply Positive Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM complete_action($1::BIGINT);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Positive Label').item.json.id\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        944,
+        576
+      ],
+      "id": "40fafdaa-bd4b-461f-a413-07e654a03cdf",
+      "name": "Complete Positive Label"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action(\n    $1::BIGINT,\n    $2::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Positive Label').item.json.id,\n    $json.error?.message ||\n    $json.message ||\n    (typeof $json.error === 'string'\n        ? $json.error\n        : 'Gmail positive label operation failed')\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        944,
+        768
+      ],
+      "id": "d0c5333d-a7bd-4c60-9880-c08c2294f901",
+      "name": "Fail Positive Label"
+    },
+    {
+      "parameters": {
+        "jsCode": "const record = $json;\n\nif (!record.id ||\n    !record.email_id ||\n    !record.processing_run_id) {\n    throw new Error(\n        \"Database validation failed: missing action record\"\n    );\n}\n\nif (record.action_type !== \"NOTIFY\") {\n    throw new Error(\n        \"Database validation failed: unexpected action type\"\n    );\n}\n\nif (record.status !== \"COMPLETED\") {\n    throw new Error(\n        \"Database validation failed: notification not completed\"\n    );\n}\n\nif (![\"JOB_OFFER\", \"INTERVIEW\"].includes(\n    record.details?.category\n)) {\n    throw new Error(\n        \"Database validation failed: invalid recruitment category\"\n    );\n}\n\nif (record.details?.delivery_status !== \"SENT\") {\n    throw new Error(\n        \"Database validation failed: missing delivery confirmation\"\n    );\n}\n\nif (record.details?.telegram_message_id == null) {\n    throw new Error(\n        \"Database validation failed: missing Telegram message ID\"\n    );\n}\n\nreturn { json: record };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        192
+      ],
+      "id": "f6f350c5-3dfc-434d-90ad-940d8eb017b8",
+      "name": "Validate Notification Completion"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const record = $json;\n\nconst expectedAction = \"LABEL_REJECTION\";\n\nconst allowedCategories = [\n    \"REJECTION\"\n];\n\nif (!record.id || !record.email_id || !record.processing_run_id) {\n    throw new Error(\"Database validation failed: missing action identifiers\");\n}\n\nif (record.status !== \"PENDING\") {\n    throw new Error(\"Database validation failed: action is not pending\");\n}\n\nif (record.action_type !== expectedAction) {\n    throw new Error(\"Database validation failed: unexpected action type\");\n}\n\nif (!allowedCategories.includes(record.details?.category)) {\n    throw new Error(\"Database validation failed: unauthorized category\");\n}\n\nif (!Number.isInteger(record.attempt_count) ||\n    record.attempt_count < 1 ||\n    record.attempt_count > record.max_attempts) {\n    throw new Error(\"Database validation failed: invalid attempt count\");\n}\n\nreturn { json: record };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        1024
+      ],
+      "id": "d82fc755-8e24-44c6-b30b-dd6380f18f39",
+      "name": "Validate Pending Rejection Action",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const record = $json;\n\nconst expectedAction = \"MANUAL_REVIEW\";\n\nconst allowedCategories = [\n    \"JOB_OFFER\",\n    \"INTERVIEW\",\n    \"REJECTION\",\n    \"APPLICATION_CONFIRMATION\",\n    \"JOB_RECOMMENDATION\",\n    \"ACTION_REQUIRED\",\n    \"OTHER\",\n    \"UNCERTAIN\"\n];\n\nif (!record.id || !record.email_id || !record.processing_run_id) {\n    throw new Error(\"Database validation failed: missing action identifiers\");\n}\n\nif (record.status !== \"PENDING\") {\n    throw new Error(\"Database validation failed: action is not pending\");\n}\n\nif (record.action_type !== expectedAction) {\n    throw new Error(\"Database validation failed: unexpected action type\");\n}\n\nif (!allowedCategories.includes(record.details?.category)) {\n    throw new Error(\"Database validation failed: unauthorized category\");\n}\n\nif (!Number.isInteger(record.attempt_count) ||\n    record.attempt_count < 1 ||\n    record.attempt_count > record.max_attempts) {\n    throw new Error(\"Database validation failed: invalid attempt count\");\n}\n\nreturn { json: record };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        1376
+      ],
+      "id": "3619b0c9-cbf3-4634-8200-ad1260a87d11",
+      "name": "Validate Pending Review Action",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const record = $json;\n\nconst expectedAction = \"LABEL_POSITIVE\";\n\nconst allowedCategories = [\n    \"JOB_OFFER\",\n    \"INTERVIEW\"\n];\n\nif (!record.id || !record.email_id || !record.processing_run_id) {\n    throw new Error(\"Database validation failed: missing action identifiers\");\n}\n\nif (record.status !== \"PENDING\") {\n    throw new Error(\"Database validation failed: action is not pending\");\n}\n\nif (record.action_type !== expectedAction) {\n    throw new Error(\"Database validation failed: unexpected action type\");\n}\n\nif (!allowedCategories.includes(record.details?.category)) {\n    throw new Error(\"Database validation failed: unauthorized category\");\n}\n\nif (!Number.isInteger(record.attempt_count) ||\n    record.attempt_count < 1 ||\n    record.attempt_count > record.max_attempts) {\n    throw new Error(\"Database validation failed: invalid attempt count\");\n}\n\nreturn { json: record };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        672
+      ],
+      "id": "930af448-3bb4-41fd-9c1e-a42a5c0a5d89",
+      "name": "Validate Pending Positive Label",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO action_logs (\n    email_id,\n    processing_run_id,\n    action_type,\n    status,\n    details,\n    error_message,\n    failure_type,\n    retryable,\n    executed_at\n)\nVALUES (\n    $1::BIGINT,\n    $2::BIGINT,\n    'UNEXPECTED_ACTION',\n    'FAILED',\n    $3::JSONB,\n    'Unsupported action returned by policy engine',\n    'POLICY_VIOLATION',\n    FALSE,\n    NOW()\n)\nON CONFLICT (email_id, action_type)\nDO NOTHING\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [     $json.email_id,     $json.id,     JSON.stringify({         received_action: $json.authorized_action,         category: $json.predicted_category,         selected_model: $json.selected_model,         reason: $json.decision_reason,         email_modified: false     }) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        288,
+        864
+      ],
+      "id": "b97dd125-acc1-4c75-9535-246a7a56d83a",
+      "name": "Log Unexpected Action"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ \"HireFlow policy violation: unsupported authorized action for processing run \" + $('Save Processing Run').item.json.id }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        512,
+        864
+      ],
+      "id": "3929ddde-2aa3-45ec-8520-7ffc69968931",
+      "name": "Reject Unexpected Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action_validation(\n    $1::BIGINT,\n    $2::INTEGER,\n    $3::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Log Pending Positive Label').item.json.id,     $('Log Pending Positive Label').item.json.attempt_count,     $json.error?.message || $json.message ||     (typeof $json.error === \"string\"         ? $json.error         : \"Action validation failed\") ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        688,
+        848
+      ],
+      "id": "3fd83772-1da5-49c3-867d-b7e26cc93645",
+      "name": "Fail Positive Label Validation"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action_validation(\n    $1::BIGINT,\n    $2::INTEGER,\n    $3::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Review Action').item.json.id,\n    $('Log Pending Review Action').item.json.attempt_count,\n    $json.error?.message || $json.message ||\n    (typeof $json.error === \"string\"\n        ? $json.error\n        : \"Action validation failed\")\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        720,
+        1568
+      ],
+      "id": "9ed208db-7aa7-4556-9bd3-6d123d348360",
+      "name": "Fail Review Action Validation"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action_validation(\n    $1::BIGINT,\n    $2::INTEGER,\n    $3::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [\n    $('Log Pending Rejection Action').item.json.id,\n    $('Log Pending Rejection Action').item.json.attempt_count,\n    $json.error?.message || $json.message ||\n    (typeof $json.error === \"string\"\n        ? $json.error\n        : \"Action validation failed\")\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        704,
+        1184
+      ],
+      "id": "cb435c0a-7552-4bd0-8a87-b4a786242497",
+      "name": "Fail Rejection Validation"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {\n    json: {\n        severity: \"ERROR\",\n        event_type: \"POST_COMPLETION_VALIDATION_ERROR\",\n        action_log_id:\n            $('Log Pending Notification').item.json.id,\n        error_message:\n            $json.error?.message ||\n            $json.message ||\n            (typeof $json.error === \"string\"\n                ? $json.error\n                : \"Notification completion validation failed\"),\n        requires_investigation: true\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        192
+      ],
+      "id": "ede5cc5a-7ac6-434c-9c94-5bfb7e5232b1",
+      "name": "Report Notification Validation Error"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action_validation(\n    $1::BIGINT,\n    $2::INTEGER,\n    $3::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Log Pending Notification').item.json.id,     $('Log Pending Notification').item.json.attempt_count,     $json.error?.message || $json.message ||     (typeof $json.error === \"string\"         ? $json.error         : \"Notification input validation failed\") ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        480
+      ],
+      "id": "1e951d09-66c4-41bf-ad2a-1f6a6fd4a9ca",
+      "name": "Fail Notification Input Validation"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM fail_action_validation(\n    $1::BIGINT,\n    $2::INTEGER,\n    $3::TEXT\n);",
+        "options": {
+          "queryReplacement": "={{ [     $('Log Pending Review Notification').item.json.id,     $('Log Pending Review Notification').item.json.attempt_count,     $json.error?.message || $json.message ||     (typeof $json.error === \"string\"         ? $json.error         : \"Notification input validation failed\") ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        720,
+        1920
+      ],
+      "id": "6433a73d-33a4-44e0-aa32-38eff3abee45",
+      "name": "Fail Review Notification Input Validation"
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Clean Email Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Email Text": {
+      "main": [
+        [
+          {
+            "node": "Save Email & Check Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Email & Check Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Is Email New",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Email New": {
+      "main": [
+        [
+          {
+            "node": "Prepare Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Classifier": {
+      "main": [
+        [
+          {
+            "node": "Run Hybrid Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Hybrid Classifier": {
+      "main": [
+        [
+          {
+            "node": "Save Processing Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Processing Run": {
+      "main": [
+        [
+          {
+            "node": "Action Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action Router": {
+      "main": [
+        [
+          {
+            "node": "Log Pending Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Pending Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Pending Rejection Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log KEEP Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Pending Review Action",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Pending Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Unexpected Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pending Rejection Action": {
+      "main": [
+        [
+          {
+            "node": "Validate Pending Rejection Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Rejection Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Rejection Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Rejection Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pending Review Action": {
+      "main": [
+        [
+          {
+            "node": "Validate Pending Review Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Manual Review Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Review Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Review Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pending Notification": {
+      "main": [
+        [
+          {
+            "node": "Prepare Notification Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail Notification": {
+      "main": [
+        []
+      ]
+    },
+    "Send Recruitment Notification": {
+      "main": [
+        [
+          {
+            "node": "Complete Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Notification Input": {
+      "main": [
+        [
+          {
+            "node": "Send Recruitment Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Notification Input Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Review Action": {
+      "main": [
+        []
+      ]
+    },
+    "Log Pending Review Notification": {
+      "main": [
+        [
+          {
+            "node": "Prepare Review Notification Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Review Notification Input": {
+      "main": [
+        [
+          {
+            "node": "Send Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Review Notification Input Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Review Notification": {
+      "main": [
+        [
+          {
+            "node": "Complete Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Notification": {
+      "main": [
+        [
+          {
+            "node": "Validate Notification Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pending Positive Label": {
+      "main": [
+        [
+          {
+            "node": "Validate Pending Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Positive Label": {
+      "main": [
+        [
+          {
+            "node": "Complete Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Notification Completion": {
+      "main": [
+        [
+          {
+            "node": "Report Notification Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Pending Rejection Action": {
+      "main": [
+        [
+          {
+            "node": "Apply Rejection Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Rejection Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Pending Review Action": {
+      "main": [
+        [
+          {
+            "node": "Apply Manual Review Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Review Action Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Pending Positive Label": {
+      "main": [
+        [
+          {
+            "node": "Apply Positive Label",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Positive Label Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Unexpected Action": {
+      "main": [
+        [
+          {
+            "node": "Reject Unexpected Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "HireFlowPublic06",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

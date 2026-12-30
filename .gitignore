@@ -1,0 +1,59 @@
+
+# Credentials and private configuration
+.env
+.env.*
+!.env.example
+*.env
+*.env.*
+!*.env.example
+
+# Private development resources
+.fresh-test/
+.private/
+backups/
+exports-private/
+compose.local.yaml
+
+# Database and n8n state
+*.dump
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+.n8n/
+n8n_data/
+postgres_data/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Streamlit credentials
+.streamlit/secrets.toml
+
+# IDE configuration
+.idea/
+.vscode/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Streamlit secrets
+**/.streamlit/secrets.toml
